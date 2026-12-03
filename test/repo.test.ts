@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { parseInfoRefs, repoReference, tagShas } from '../src/gallery/repo.js'
+import { extensionTags, parseInfoRefs, repoReference, tagShas } from '../src/gallery/repo.js'
 
 test('missing repository', () => {
   assert.deepEqual(repoReference(undefined), { kind: 'none' })
@@ -57,4 +57,25 @@ test('tagShas collects the version tag and its v-prefixed twin', () => {
   assert.deepEqual(tagShas(tags, '2.0.0'), ['c'.repeat(40)])
   assert.equal(tagShas(tags, '9.9.9'), undefined)
   assert.equal(tagShas(tags, undefined), undefined)
+})
+
+test('extensionTags keeps only the extension component in a monorepo', () => {
+  // sst/opencode: `v1.0.0` is the CLI tag, `vscode-v1.0.0` the extension's
+  const monorepo = new Map([
+    ['v1.0.0', 'a'.repeat(40)],
+    ['v1.0.216', 'b'.repeat(40)],
+    ['vscode-v1.0.0', 'c'.repeat(40)],
+    ['vscode-v1.0.1', 'd'.repeat(40)],
+  ])
+  const tags = extensionTags(monorepo)
+  assert.deepEqual([...tags.keys()], ['v1.0.0', 'v1.0.1'])
+  assert.equal(tags.get('v1.0.0'), 'c'.repeat(40))
+  assert.deepEqual(tagShas(tags, '1.0.1'), ['d'.repeat(40)])
+
+  const standalone = new Map([
+    ['v0.8.18', 'e'.repeat(40)],
+    ['v0.7.6', 'f'.repeat(40)],
+  ])
+  assert.equal(extensionTags(standalone), standalone)
+  assert.deepEqual(extensionTags(new Map()), new Map())
 })

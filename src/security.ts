@@ -8,7 +8,7 @@ import type { InstalledExtension } from './core/release.js'
 import { collectDependencyVersions, type PinnedDependency } from './gallery/deps.js'
 import { fetchOsvActive, fetchOsvActiveEntries, fetchOsvReport } from './gallery/osv.js'
 import { fetchRemovedPackages, type RemovedEntry } from './gallery/removed.js'
-import { fetchRepoTags, type RepoStatus, type RepoTags, repoReference, tagShas } from './gallery/repo.js'
+import { extensionTags, fetchRepoTags, type RepoStatus, type RepoTags, repoReference, tagShas } from './gallery/repo.js'
 import type { PendingUpdate } from './gallery/types.js'
 
 export interface RemovedRow {
@@ -62,10 +62,11 @@ export async function collectSecurityIntel(
     const repoTags = ref?.kind === 'github' ? tagsBy.get(update.id) : undefined
     if (ref?.kind === 'github' && repoTags) {
       if (repoTags.status) repoWarnings.set(update.id, repoTags.status)
-      historyCommits.set(update.id, [...new Set(repoTags.tags.values())])
-      const candidate = tagShas(repoTags.tags, update.availableVersion)
+      const tags = extensionTags(repoTags.tags)
+      historyCommits.set(update.id, [...new Set(tags.values())])
+      const candidate = tagShas(tags, update.availableVersion)
       if (candidate) candidateCommits.set(update.id, candidate)
-      const installedSha = tagShas(repoTags.tags, update.installedVersion)
+      const installedSha = tagShas(tags, update.installedVersion)
       if (installedSha) installedCommits.set(update.id, installedSha)
     } else {
       // A declared non-GitHub repo is public, but its commits are not in
@@ -73,6 +74,12 @@ export async function collectSecurityIntel(
       repoWarnings.set(update.id, ref?.kind === 'other' ? 'outside-github' : 'missing')
     }
   }
+  const repoSlugs = new Map<string, string | undefined>(
+    ids.map((id) => {
+      const ref = repoBy.get(id)
+      return [id, ref?.kind === 'github' ? ref.slug : undefined]
+    }),
+  )
 
   const [report, installedVulns, removedList] = await Promise.all([
     fetchOsvReport(
@@ -81,12 +88,14 @@ export async function collectSecurityIntel(
       userAgent,
       historyCommits,
       candidateCommits,
+      repoSlugs,
     ).catch(() => ({ active: new Map(), pastCount: new Map() })),
     fetchOsvActive(
       ids,
       new Map(updates.map((update) => [update.id, update.installedVersion])),
       userAgent,
       installedCommits,
+      repoSlugs,
     ).catch(() => new Map()),
     // Microsoft's removed-extensions list, fail-open as well.
     fetchRemovedPackages(userAgent).catch(() => new Map<string, RemovedEntry>()),

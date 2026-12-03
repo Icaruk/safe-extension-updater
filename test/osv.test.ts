@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chunk, fetchOsvActive, fetchOsvReport, foldFindings, parseOsvBatch } from '../src/gallery/osv.js'
+import {
+  chunk,
+  entryRepos,
+  fetchOsvActive,
+  fetchOsvReport,
+  filterByRepo,
+  foldFindings,
+  parseOsvBatch,
+} from '../src/gallery/osv.js'
 
 const live: unknown = JSON.parse(
   '{"results":[{"vulns":[{"id":"MAL-2026-5161","modified":"2026-06-02T12:15:51.000880Z"},{"id":"MAL-2026-5162","modified":"2026-06-02T12:15:50.952766Z"}]},{"vulns":[{"id":"MAL-2026-5162"}]},{},{}]}',
@@ -58,7 +66,8 @@ function stubOsv(table: ReadonlyMap<string, readonly string[]>): () => void {
   const original = globalThis.fetch
   const keyOf = (query: WireQuery): string =>
     query.commit !== undefined ? `commit:${query.commit}` : `pkg:${query.package?.name}|${query.package?.version ?? ''}`
-  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+  globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+    if (!String(url).includes('querybatch')) return { ok: true, json: async () => ({}) } as Response // entry: no GIT ranges
     const body = JSON.parse(String(init?.body)) as { queries: readonly WireQuery[] }
     const results = body.queries.map((query) => {
       const ids = table.get(keyOf(query))
@@ -111,5 +120,84 @@ test('fetchOsvReport folds identities and counts past findings', async () => {
     assert.equal(report.pastCount.get(ext), 2) // CVE-2022-45026 + CVE-2026-11422
   } finally {
     restore()
+  }
+})
+
+/** Live OSV entries (2026-12-03), trimmed to the fields the validator reads. */
+const OPENCODE = 'https://github.com/anomalyco/opencode'
+const KILOCODE = 'https://github.com/kilo-org/kilocode'
+const git = (repo: string) => ({ type: 'GIT', repo })
+const entries: ReadonlyMap<string, unknown> = new Map([
+  ['CVE-2026-22812', { id: 'CVE-2026-22812', affected: [{ ranges: [git(OPENCODE)] }] }],
+  ['CVE-2026-22813', { id: 'CVE-2026-22813', affected: [{ ranges: [git(OPENCODE)] }] }],
+  ['CVE-2026-79403', { id: 'CVE-2026-79403', affected: [{ ranges: [git(KILOCODE)] }] }],
+  ['CVE-2026-8765', { id: 'CVE-2026-8765', affected: [{ ranges: [git(KILOCODE)] }] }],
+  [
+    'MAL-2026-5161',
+    {
+      id: 'MAL-2026-5161',
+      affected: [{ package: { ecosystem: 'VSCode', name: 'pub.a' }, ranges: [{ type: 'ECOSYSTEM' }] }],
+    },
+  ],
+])
+
+function stubEntries(fail = false): () => void {
+  const original = globalThis.fetch
+  globalThis.fetch = (async (url: unknown) => {
+    const id = String(url).split('/').pop() ?? ''
+    if (!entries.has(id)) return { ok: false, status: 500 } as Response
+    return { ok: true, json: async () => (fail ? {} : entries.get(id)) } as Response
+  }) as typeof fetch
+  return () => {
+    globalThis.fetch = original
+  }
+}
+
+const allFour = [...entries.keys()].slice(0, 4)
+
+test('entryRepos collects GIT repos and ignores package entries or garbage', () => {
+  assert.deepEqual(entryRepos(entries.get('CVE-2026-22812')), new Set(['sst/opencode'])) // known rename
+  assert.equal(entryRepos(entries.get('MAL-2026-5161')), undefined)
+  assert.equal(entryRepos(undefined), undefined)
+  assert.equal(entryRepos({ affected: 'x' }), undefined)
+})
+
+test('filterByRepo drops other repos, honors renames and passes package entries', async () => {
+  const restore = stubEntries()
+  try {
+    const kept = await filterByRepo(
+      new Map([
+        ['pub.a', allFour], // declared as sst/opencode: keeps the opencode pair
+        ['pub.b', allFour],
+        ['pub.c', [...allFour, 'MAL-2026-5161']], // no declared repository: nothing to check against
+      ]),
+      new Map([
+        ['pub.a', 'sst/opencode'],
+        ['pub.b', 'kilo-org/kilocode'],
+      ]),
+      'test-agent',
+    )
+    assert.deepEqual(kept.get('pub.a'), ['CVE-2026-22812', 'CVE-2026-22813'])
+    assert.deepEqual(kept.get('pub.b'), ['CVE-2026-79403', 'CVE-2026-8765'])
+    assert.deepEqual(kept.get('pub.c'), [...allFour, 'MAL-2026-5161'])
+  } finally {
+    restore()
+  }
+})
+
+test('filterByRepo fails open when an entry cannot be read', async () => {
+  const originalWarn = console.warn
+  console.warn = () => {}
+  const restore = stubEntries(true)
+  try {
+    const kept = await filterByRepo(
+      new Map([['pub.a', ['CVE-2026-79403']]]),
+      new Map([['pub.a', 'owner/other']]),
+      'test-agent',
+    )
+    assert.deepEqual(kept.get('pub.a'), ['CVE-2026-79403'])
+  } finally {
+    restore()
+    console.warn = originalWarn
   }
 })

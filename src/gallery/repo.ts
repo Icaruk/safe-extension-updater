@@ -80,6 +80,28 @@ export function parseInfoRefs(payload: string): ReadonlyMap<string, string> {
 }
 
 /**
+ * Tags of the extension's own releases, keyed without their `vscode-`
+ * prefix. Monorepos tag other components with the same version numbers
+ * (sst/opencode: `v1.0.0` is the CLI, the extension is `vscode-v1.0.0`),
+ * and OSV matches GIT advisories by commit: querying the CLI tag's sha
+ * pins wrong-component CVEs onto the extension, even of forks sharing
+ * pre-fork commits (kilo-org/kilocode). Repos without `vscode-*` tags
+ * return every tag, as before.
+ * ponytail: a repo mixing bare and `vscode-` tags across versions loses
+ * its bare identity; allow per-version fallback if one shows up.
+ */
+export function extensionTags(tags: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
+  const stripped = new Map<string, string>()
+
+  for (const [name, sha] of tags) {
+    const match = /^vscode-(.+)$/.exec(name)
+    if (match?.[1]) stripped.set(match[1], sha)
+  }
+
+  return stripped.size > 0 ? stripped : tags
+}
+
+/**
  * Read a repository's tags from `github.com/{owner}/{repo}.git`. HTTP
  * non-200 means private, gone or renamed: report 'private'. Network and
  * timeout errors reject; callers warn and fail open.

@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Security findings filed against other software that shares an extension's repository (such as a command-line tool released in the same project) are no longer shown for the extension or used to block its update.
+
 ## [1.6.0] - 2026-11-23
 
 ### Improved

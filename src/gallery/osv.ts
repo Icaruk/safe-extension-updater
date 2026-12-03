@@ -16,8 +16,10 @@
 
 import { asString, isRecord } from '../core/narrow.js'
 import { fetchJson } from './http.js'
+import { repoReference } from './repo.js'
 
 const OSV_BATCH_URL = 'https://api.osv.dev/v1/querybatch'
+const OSV_ENTRY_URL = 'https://api.osv.dev/v1/vulns'
 const TIMEOUT_MS = 10_000
 const BATCH_SIZE = 100
 
@@ -100,6 +102,87 @@ async function queryBatch(queries: readonly unknown[], userAgent: string): Promi
   return batches.flatMap(parseOsvBatch)
 }
 
+/**
+ * Repos known under two names: the manifest `repository` against the
+ * repo an OSV entry points at. Both directions resolve to the first slug.
+ */
+const REPO_ALIASES: ReadonlyMap<string, string> = new Map([['anomalyco/opencode', 'sst/opencode']])
+
+function canonicalRepo(slug: string): string {
+  const lower = slug.toLowerCase()
+  return REPO_ALIASES.get(lower) ?? lower
+}
+
+/**
+ * Repos an OSV entry files GIT ranges against; undefined when it has
+ * none (package entries are pinned by name+version and pass as they are).
+ */
+export function entryRepos(payload: unknown): ReadonlySet<string> | undefined {
+  if (!isRecord(payload)) return undefined
+
+  const affected = payload['affected']
+  if (!Array.isArray(affected)) return undefined
+
+  const repos = new Set<string>()
+  for (const item of affected) {
+    if (!isRecord(item) || !Array.isArray(item['ranges'])) continue
+    for (const range of item['ranges']) {
+      if (!isRecord(range) || range['type'] !== 'GIT') continue
+      const ref = repoReference(range['repo'])
+      if (ref.kind === 'github') repos.add(canonicalRepo(ref.slug))
+    }
+  }
+
+  return repos.size > 0 ? repos : undefined
+}
+
+/**
+ * Keep an extension's findings that really target it: an entry with GIT
+ * ranges counts only for those repos, one without counts for everyone.
+ * Entries that cannot be fetched fail open.
+ */
+export async function filterByRepo(
+  idLists: ReadonlyMap<string, readonly string[]>,
+  repoSlugs: ReadonlyMap<string, string | undefined>,
+  userAgent: string,
+): Promise<Map<string, readonly string[]>> {
+  const unique = [...new Set([...idLists.values()].flat())]
+  const repos = new Map<string, ReadonlySet<string> | undefined>()
+  await Promise.all(
+    unique.map(async (id) => {
+      try {
+        repos.set(
+          id,
+          entryRepos(
+            await fetchJson(
+              `${OSV_ENTRY_URL}/${id}`,
+              {
+                headers: { Accept: 'application/json', 'User-Agent': userAgent },
+                signal: AbortSignal.timeout(TIMEOUT_MS),
+              },
+              'OSV entry failed',
+            ),
+          ),
+        )
+      } catch (error) {
+        console.warn(`extension-updater: OSV entry ${id} failed`, error)
+      }
+    }),
+  )
+
+  const kept = new Map<string, readonly string[]>()
+  for (const [extId, ids] of idLists) {
+    const slug = repoSlugs.get(extId)
+    const target = slug ? canonicalRepo(slug) : undefined
+    const keptIds = ids.filter((id) => {
+      const entry = repos.get(id)
+      return entry === undefined || target === undefined || entry.has(target)
+    })
+    if (keptIds.length > 0) kept.set(extId, keptIds)
+  }
+  return kept
+}
+
 /** One batch slot: which extension a query belongs to, whatever identity it targets. */
 type Slot = { readonly extId: string; readonly query: unknown }
 
@@ -140,6 +223,7 @@ export async function fetchOsvReport(
   userAgent: string,
   historyCommits: ReadonlyMap<string, readonly string[]> = new Map(),
   candidateCommits: ReadonlyMap<string, readonly string[]> = new Map(),
+  repoSlugs: ReadonlyMap<string, string | undefined> = new Map(),
 ): Promise<OsvReport> {
   if (ids.length === 0) return { active: new Map(), pastCount: new Map() }
 
@@ -165,15 +249,23 @@ export async function fetchOsvReport(
   const activeMap = foldFindings(zip([...pkgActive, ...candidate], active))
   const everyMap = foldFindings(zip([...pkgAll, ...history], all))
 
+  // One entry fetch per OSV id: active and filed lists are validated together.
+  const merged = new Map(
+    ids.map((id) => [id, [...new Set([...(everyMap.get(id) ?? []), ...(activeMap.get(id) ?? [])])]]),
+  )
+  const validated = await filterByRepo(merged, repoSlugs, userAgent)
+  const keptActive = new Map<string, readonly string[]>()
   const pastCount = new Map<string, number>()
-  for (const [id, every] of everyMap) {
-    const now = new Set(activeMap.get(id) ?? [])
-    const past = every.filter((osvId) => !now.has(osvId)).length
 
+  for (const [id, keep] of validated) {
+    const now = (activeMap.get(id) ?? []).filter((osvId) => keep.includes(osvId))
+    if (now.length > 0) keptActive.set(id, now)
+
+    const past = keep.filter((osvId) => !now.includes(osvId)).length
     if (past > 0) pastCount.set(id, past)
   }
 
-  return { active: activeMap, pastCount }
+  return { active: keptActive, pastCount }
 }
 
 /**
@@ -185,6 +277,7 @@ export async function fetchOsvActive(
   versions: ReadonlyMap<string, string>,
   userAgent: string,
   installedCommits: ReadonlyMap<string, readonly string[]> = new Map(),
+  repoSlugs: ReadonlyMap<string, string | undefined> = new Map(),
 ): Promise<ReadonlyMap<string, readonly string[]>> {
   const pkg: Slot[] = ids.map((id) => ({
     extId: id,
@@ -199,5 +292,5 @@ export async function fetchOsvActive(
     userAgent,
   )
 
-  return foldFindings(zip([...pkg, ...commits], results))
+  return filterByRepo(foldFindings(zip([...pkg, ...commits], results)), repoSlugs, userAgent)
 }
