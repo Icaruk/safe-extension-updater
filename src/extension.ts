@@ -71,7 +71,7 @@ function mockUpdates(): readonly PendingUpdate[] {
       installedVersion: '2.0.0',
       availableVersion: '2.1.0',
       releasedAt: hoursAgo(72),
-      installedVulns: ['GHSA-DEMO-0002'],
+      installedVulns: [{ id: 'GHSA-DEMO-0002', severity: 'HIGH' }],
     },
     {
       id: 'sample.must-recent',
@@ -79,7 +79,7 @@ function mockUpdates(): readonly PendingUpdate[] {
       installedVersion: '1.0.0',
       availableVersion: '1.1.0',
       releasedAt: hoursAgo(1),
-      installedVulns: ['GHSA-DEMO-0003'],
+      installedVulns: [{ id: 'GHSA-DEMO-0003', severity: 'MODERATE' }],
     },
     {
       id: 'sample.blocked',
@@ -87,8 +87,14 @@ function mockUpdates(): readonly PendingUpdate[] {
       installedVersion: '1.0.0',
       availableVersion: '2.0.0',
       releasedAt: hoursAgo(72),
-      malicious: ['GHSA-DEMO-0004', 'GHSA-DEMO-0005'],
-      installedVulns: ['GHSA-DEMO-0005', 'GHSA-DEMO-0006'],
+      malicious: [
+        { id: 'GHSA-DEMO-0004', severity: 'CRITICAL' },
+        { id: 'GHSA-DEMO-0005', severity: undefined },
+      ],
+      installedVulns: [
+        { id: 'GHSA-DEMO-0005', severity: undefined },
+        { id: 'GHSA-DEMO-0006', severity: 'LOW' },
+      ],
     },
     {
       id: 'sample.deps',
@@ -98,8 +104,8 @@ function mockUpdates(): readonly PendingUpdate[] {
       releasedAt: hoursAgo(8),
       pastVulns: 3,
       depVulns: [
-        { name: 'leftpad', version: '3.2.5', ids: ['MAL-DEMO-003'] },
-        { name: 'is-odd', version: '1.4.0', ids: ['MAL-DEMO-004'] },
+        { name: 'leftpad', version: '3.2.5', ids: [{ id: 'MAL-DEMO-003', severity: 'MALWARE' }] },
+        { name: 'is-odd', version: '1.4.0', ids: [{ id: 'MAL-DEMO-004', severity: 'MALWARE' }] },
       ],
     },
     {

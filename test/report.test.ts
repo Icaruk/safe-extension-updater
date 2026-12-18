@@ -15,8 +15,14 @@ test('report lists both versions, the fixed/still/new sets and links', () => {
   const report = buildReport(
     {
       ...base,
-      installedVulns: ['GHSA-B', 'GHSA-C'],
-      malicious: ['GHSA-A', 'GHSA-B'],
+      installedVulns: [
+        { id: 'GHSA-B', severity: 'HIGH' },
+        { id: 'GHSA-C', severity: undefined },
+      ],
+      malicious: [
+        { id: 'GHSA-A', severity: 'CRITICAL' },
+        { id: 'GHSA-B', severity: 'HIGH' },
+      ],
     },
     new Date('2026-11-12T10:00:00Z'),
   )
@@ -33,12 +39,14 @@ test('report lists both versions, the fixed/still/new sets and links', () => {
   assert.match(report, /New.*\[GHSA-A\]/)
   // every id links to osv.dev
   assert.match(report, /https:\/\/osv\.dev\/vulnerability\/GHSA-A/)
+  // severity rating shown next to the finding
+  assert.match(report, /\(CRITICAL\)/)
   // blocked note present: candidate has findings
   assert.match(report, /One-click install stays blocked/)
 })
 
 test('report omits the analysis when the installed version is clean', () => {
-  const report = buildReport({ ...base, malicious: ['GHSA-A'] }, new Date())
+  const report = buildReport({ ...base, malicious: [{ id: 'GHSA-A', severity: undefined }] }, new Date())
   assert.ok(!report.includes('## Analysis'))
   assert.match(report, /## Installed version: 1\.0\.0/)
   assert.match(report, /No active OSV findings/)
@@ -55,7 +63,7 @@ test('report includes vulnerable bundled dependencies when present', () => {
   const report = buildReport(
     {
       ...base,
-      depVulns: [{ name: 'leftpad', version: '3.2.5', ids: ['MAL-D1'] }],
+      depVulns: [{ name: 'leftpad', version: '3.2.5', ids: [{ id: 'MAL-D1', severity: undefined }] }],
     },
     new Date(),
   )

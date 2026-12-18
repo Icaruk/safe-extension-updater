@@ -213,16 +213,9 @@ function row(update) {
     for (const dep of update.depVulns) {
       const item = document.createElement('div')
       item.className = 'dep-vulns-item'
-      item.append(`· ${dep.name} ${dep.version}: `)
+      item.append(`· ${dep.name} ${dep.version}:`)
 
-      dep.ids.forEach((osvId, index) => {
-        if (index > 0) item.append(', ')
-
-        const link = document.createElement('a')
-        link.href = `https://osv.dev/vulnerability/${osvId}`
-        link.textContent = osvId
-        item.append(link)
-      })
+      for (const finding of dep.ids) item.appendChild(findingLine(finding))
 
       box.appendChild(item)
     }
@@ -288,8 +281,38 @@ function actionButton(label, type, className) {
   return button
 }
 
-/** Label on its own line, comma-separated links to OSV entries below it. */
-function osvList(className, label, osvIds) {
+/** OSV severity ratings (GHSA `database_specific.severity`) → CSS class; unknown ratings stay uncolored. */
+const SEVERITY_CLASS = {
+  CRITICAL: 'critical',
+  MALWARE: 'malware',
+  HIGH: 'high',
+  MODERATE: 'moderate',
+  MEDIUM: 'moderate',
+  LOW: 'low',
+}
+
+/** One OSV entry: link to OSV plus its colored severity badge when the record carries one. */
+function findingLine(finding) {
+  const line = document.createElement('div')
+  line.className = 'osv-id'
+
+  const link = document.createElement('a')
+  link.href = `https://osv.dev/vulnerability/${finding.id}`
+  link.textContent = finding.id
+  line.appendChild(link)
+
+  if (finding.severity) {
+    const badge = document.createElement('span')
+    badge.className = `sev ${SEVERITY_CLASS[finding.severity.toUpperCase()] ?? ''}`
+    badge.textContent = finding.severity.toUpperCase()
+    line.appendChild(badge)
+  }
+
+  return line
+}
+
+/** Label on its own line, one OSV entry per line below it. */
+function osvList(className, label, findings) {
   const box = document.createElement('div')
   box.className = className
 
@@ -297,19 +320,7 @@ function osvList(className, label, osvIds) {
   labelLine.textContent = label
   box.appendChild(labelLine)
 
-  const idsLine = document.createElement('div')
-  idsLine.className = 'osv-ids'
-
-  osvIds.forEach((osvId, index) => {
-    if (index > 0) idsLine.append(', ')
-
-    const link = document.createElement('a')
-    link.href = `https://osv.dev/vulnerability/${osvId}`
-    link.textContent = osvId
-    idsLine.append(link)
-  })
-
-  box.appendChild(idsLine)
+  for (const finding of findings) box.appendChild(findingLine(finding))
 
   return box
 }

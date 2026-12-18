@@ -6,6 +6,7 @@
  */
 import type { InstalledExtension } from './core/release.js'
 import { collectDependencyVersions, type PinnedDependency } from './gallery/deps.js'
+import type { OsvFinding } from './gallery/osv.js'
 import { fetchOsvActive, fetchOsvActiveEntries, fetchOsvReport } from './gallery/osv.js'
 import { fetchRemovedPackages, type RemovedEntry } from './gallery/removed.js'
 import { extensionTags, fetchRepoTags, type RepoStatus, type RepoTags, repoReference, tagShas } from './gallery/repo.js'
@@ -128,7 +129,7 @@ export async function collectSecurityIntel(
   }
 
   const depFindings = await fetchOsvActiveEntries('npm', [...depQueries.values()], userAgent).catch(
-    () => [] as (readonly string[] | undefined)[],
+    () => [] as (readonly OsvFinding[] | undefined)[],
   )
 
   const activeDeps = new Map([...depQueries.keys()].map((key, index) => [key, depFindings[index] ?? []]))

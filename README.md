@@ -4,7 +4,7 @@ Review extension updates **before** installing them.
 
 Extension updates are a **supply chain attack vector**: a compromised publisher can push a malicious release that auto-update installs on every machine.
 
-<img height="600" alt="image" src="https://github.com/user-attachments/assets/98265ec7-ea09-42e0-9546-0d9e434a9b8f" />
+<img height="600" alt="Safe Extension Updater panel: pending updates, with OSV advisories listed one per line and their severity badge" src="media/screenshot.png" />
 
 
 ## Features
@@ -15,7 +15,7 @@ Extension updates are a **supply chain attack vector**: a compromised publisher 
 - Extensions **removed from the Marketplace** (malware, impersonation) are listed in their own section with an **Uninstall** button.
 - Updates from extensions whose **source repository is private or missing** show a yellow warning line.
 - Extensions that **bundle their npm dependencies** are checked against OSV too; vulnerable ones are flagged in red.
-- If the **installed** version has active OSV findings, the row shows a yellow **Must update** button with links to the advisories: that update fixes them.
+- If the **installed** version has active OSV findings, the row shows a yellow **Must update** button and the advisories are listed one per line with their severity badge (critical, high, moderate, low): that update fixes them.
 - Installed updates apply on the next window reload; the view shows what is pending a reload.
 - `Update all safely`: updates only releases older than the configured threshold and never OSV-flagged malicious ones.
 - Detects when single extension auto-update is on, and fixes it in one click.

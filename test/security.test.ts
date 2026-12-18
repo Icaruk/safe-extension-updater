@@ -91,7 +91,9 @@ test('collectSecurityIntel warns per repo state and folds commit findings in', a
       ],
       'test-agent',
     )
-    assert.deepEqual(intel.updates.find((update) => update.id === 'pub.a')?.installedVulns, ['CVE-1'])
+    assert.deepEqual(intel.updates.find((update) => update.id === 'pub.a')?.installedVulns, [
+      { id: 'CVE-1', severity: undefined },
+    ])
     assert.equal(intel.updates.find((update) => update.id === 'pub.a')?.malicious, undefined)
     assert.equal(intel.updates.find((update) => update.id === 'pub.b')?.installedVulns, undefined)
     assert.equal(intel.repoWarnings.get('pub.b'), 'missing')
@@ -196,7 +198,7 @@ test('collectSecurityIntel keeps wrong-component and other-repo CVEs off an exte
     assert.equal(byId('pub.opencode')?.pastVulns, 1)
     // an older extension release whose own tag IS in the range: still reported
     // (entry repo `anomalyco/opencode`, manifest says `sst/opencode`)
-    assert.deepEqual(byId('pub.old-ext')?.installedVulns, ['CVE-2026-22812'])
+    assert.deepEqual(byId('pub.old-ext')?.installedVulns, [{ id: 'CVE-2026-22812', severity: undefined }])
     // a shared fork commit files another repo's CVE: dropped by the entry's repo
     assert.equal(byId('pub.fork-ext')?.installedVulns, undefined)
   } finally {

@@ -26,15 +26,28 @@ const BATCH_SIZE = 100
 /** Ecosystems we query: `VSCode` for the extension itself, `npm` for bundled dependencies. */
 export type OsvEcosystem = 'VSCode' | 'npm'
 
+/**
+ * One OSV finding: id plus the source's severity rating. GHSA records carry
+ * `database_specific.severity` (CRITICAL/HIGH/MODERATE/LOW); MAL-* entries
+ * (OpenSSF malicious packages) carry none and are rated MALWARE; CVE-only
+ * imports have none (undefined).
+ * ponytail: no CVSS base-score math for CVE-only records; add a calculator
+ * if those need a rating.
+ */
+export interface OsvFinding {
+  readonly id: string
+  readonly severity: string | undefined
+}
+
 export interface OsvReport {
   /** entries affecting the candidate version, per extension id */
-  readonly active: ReadonlyMap<string, readonly string[]>
+  readonly active: ReadonlyMap<string, readonly OsvFinding[]>
   /** filed entries that do NOT affect the candidate version */
   readonly pastCount: ReadonlyMap<string, number>
 }
 
-/** Per-query OSV ids; undefined when that query returned nothing. */
-export function parseOsvBatch(payload: unknown): (readonly string[] | undefined)[] {
+/** Per-query OSV findings; undefined when that query returned nothing. */
+export function parseOsvBatch(payload: unknown): (readonly OsvFinding[] | undefined)[] {
   if (typeof payload !== 'object' || payload === null) return []
 
   const results = (payload as Record<string, unknown>)['results']
@@ -46,11 +59,17 @@ export function parseOsvBatch(payload: unknown): (readonly string[] | undefined)
     const vulns = entry['vulns']
     if (!Array.isArray(vulns)) return undefined
 
-    const ids = vulns
-      .map((vuln) => (isRecord(vuln) ? asString(vuln['id']) : undefined))
-      .filter((id): id is string => id !== undefined)
+    const findings = vulns.flatMap((vuln): OsvFinding[] => {
+      if (!isRecord(vuln)) return []
+      const id = asString(vuln['id'])
+      if (!id) return []
+      const specific = vuln['database_specific']
+      const rated = isRecord(specific) ? asString(specific['severity']) : undefined
+      // MAL-* entries (OpenSSF malicious packages) carry no rating: badge them as malware.
+      return [{ id, severity: rated ?? (id.startsWith('MAL-') ? 'MALWARE' : undefined) }]
+    })
 
-    return ids.length > 0 ? ids : undefined
+    return findings.length > 0 ? findings : undefined
   })
 }
 
@@ -60,18 +79,19 @@ export function parseOsvBatch(payload: unknown): (readonly string[] | undefined)
  * empty identity) contribute nothing, and ids found by both appear once.
  */
 export function foldFindings(
-  pairs: readonly { readonly extId: string; readonly ids: readonly string[] | undefined }[],
-): ReadonlyMap<string, readonly string[]> {
-  const folded = new Map<string, readonly string[]>()
+  pairs: readonly { readonly extId: string; readonly findings: readonly OsvFinding[] | undefined }[],
+): ReadonlyMap<string, readonly OsvFinding[]> {
+  const folded = new Map<string, Map<string, OsvFinding>>()
 
-  for (const { extId, ids } of pairs) {
-    const union = new Set(folded.get(extId))
-    for (const id of ids ?? []) union.add(id)
+  for (const { extId, findings } of pairs) {
+    if (!findings?.length) continue
+    const byId = new Map(folded.get(extId))
+    for (const finding of findings) byId.set(finding.id, finding)
 
-    if (union.size > 0) folded.set(extId, [...union])
+    folded.set(extId, byId)
   }
 
-  return folded
+  return new Map([...folded].map(([extId, byId]): [string, OsvFinding[]] => [extId, [...byId.values()]]))
 }
 
 /** Split a batch into POSTable chunks; OSV caps querybatch at 100 entries. */
@@ -83,7 +103,10 @@ export function chunk<T>(items: readonly T[]): T[][] {
   return chunks
 }
 
-async function queryBatch(queries: readonly unknown[], userAgent: string): Promise<(readonly string[] | undefined)[]> {
+async function queryBatch(
+  queries: readonly unknown[],
+  userAgent: string,
+): Promise<(readonly OsvFinding[] | undefined)[]> {
   const batches = await Promise.all(
     chunk(queries).map((part) =>
       fetchJson(
@@ -192,8 +215,28 @@ function commitSlots(ids: readonly string[], commits: ReadonlyMap<string, readon
 }
 
 /** Pair batch slots with their query results, keeping the extension each belongs to. */
-function zip(slots: readonly Slot[], results: (readonly string[] | undefined)[]) {
-  return slots.map((slot, index) => ({ extId: slot.extId, ids: results[index] }))
+function zip(slots: readonly Slot[], results: (readonly OsvFinding[] | undefined)[]) {
+  return slots.map((slot, index) => ({ extId: slot.extId, findings: results[index] }))
+}
+
+/** An id list per extension, for the repo validation pass. */
+function idsOf(findingsByExt: ReadonlyMap<string, readonly OsvFinding[]>): Map<string, readonly string[]> {
+  return new Map([...findingsByExt].map(([extId, findings]) => [extId, findings.map((finding) => finding.id)]))
+}
+
+/** Keep the findings whose OSV id survived repo validation. */
+function keepValidated(
+  findingsByExt: ReadonlyMap<string, readonly OsvFinding[]>,
+  validated: ReadonlyMap<string, readonly string[]>,
+): Map<string, readonly OsvFinding[]> {
+  const kept = new Map<string, readonly OsvFinding[]>()
+  for (const [extId, findings] of findingsByExt) {
+    const keep = validated.get(extId)
+    if (!keep) continue
+    const found = findings.filter((finding) => keep.includes(finding.id))
+    if (found.length > 0) kept.set(extId, found)
+  }
+  return kept
 }
 
 /**
@@ -204,7 +247,7 @@ export async function fetchOsvActiveEntries(
   ecosystem: OsvEcosystem,
   entries: readonly { readonly name: string; readonly version: string | undefined }[],
   userAgent: string,
-): Promise<(readonly string[] | undefined)[]> {
+): Promise<(readonly OsvFinding[] | undefined)[]> {
   if (entries.length === 0) return []
   return queryBatch(
     entries.map((entry) => ({ package: { name: entry.name, ecosystem }, version: entry.version })),
@@ -250,18 +293,21 @@ export async function fetchOsvReport(
   const everyMap = foldFindings(zip([...pkgAll, ...history], all))
 
   // One entry fetch per OSV id: active and filed lists are validated together.
-  const merged = new Map(
-    ids.map((id) => [id, [...new Set([...(everyMap.get(id) ?? []), ...(activeMap.get(id) ?? [])])]]),
-  )
+  const merged = new Map<string, readonly string[]>()
+  for (const map of [everyMap, activeMap]) {
+    for (const [extId, findings] of map) {
+      const set = new Set(merged.get(extId))
+      for (const finding of findings) set.add(finding.id)
+      merged.set(extId, [...set])
+    }
+  }
   const validated = await filterByRepo(merged, repoSlugs, userAgent)
-  const keptActive = new Map<string, readonly string[]>()
+  const keptActive = keepValidated(activeMap, validated)
   const pastCount = new Map<string, number>()
 
   for (const [id, keep] of validated) {
-    const now = (activeMap.get(id) ?? []).filter((osvId) => keep.includes(osvId))
-    if (now.length > 0) keptActive.set(id, now)
-
-    const past = keep.filter((osvId) => !now.includes(osvId)).length
+    const nowIds = new Set((keptActive.get(id) ?? []).map((finding) => finding.id))
+    const past = keep.filter((osvId) => !nowIds.has(osvId)).length
     if (past > 0) pastCount.set(id, past)
   }
 
@@ -278,7 +324,7 @@ export async function fetchOsvActive(
   userAgent: string,
   installedCommits: ReadonlyMap<string, readonly string[]> = new Map(),
   repoSlugs: ReadonlyMap<string, string | undefined> = new Map(),
-): Promise<ReadonlyMap<string, readonly string[]>> {
+): Promise<ReadonlyMap<string, readonly OsvFinding[]>> {
   const pkg: Slot[] = ids.map((id) => ({
     extId: id,
     query: { package: { name: id, ecosystem: 'VSCode' }, version: versions.get(id) },
@@ -292,5 +338,6 @@ export async function fetchOsvActive(
     userAgent,
   )
 
-  return filterByRepo(foldFindings(zip([...pkg, ...commits], results)), repoSlugs, userAgent)
+  const findingsByExt = foldFindings(zip([...pkg, ...commits], results))
+  return keepValidated(findingsByExt, await filterByRepo(idsOf(findingsByExt), repoSlugs, userAgent))
 }

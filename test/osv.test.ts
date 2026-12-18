@@ -11,13 +11,16 @@ import {
 } from '../src/gallery/osv.js'
 
 const live: unknown = JSON.parse(
-  '{"results":[{"vulns":[{"id":"MAL-2026-5161","modified":"2026-06-02T12:15:51.000880Z"},{"id":"MAL-2026-5162","modified":"2026-06-02T12:15:50.952766Z"}]},{"vulns":[{"id":"MAL-2026-5162"}]},{},{}]}',
+  '{"results":[{"vulns":[{"id":"MAL-2026-5161","modified":"2026-06-02T12:15:51.000880Z"},{"id":"MAL-2026-5162","modified":"2026-06-02T12:15:50.952766Z","database_specific":{"severity":"HIGH"}}]},{"vulns":[{"id":"MAL-2026-5162"}]},{},{}]}',
 )
 
 test('parseOsvBatch maps hits and leaves empty results undefined', () => {
   const parsed = parseOsvBatch(live)
-  assert.deepEqual(parsed[0], ['MAL-2026-5161', 'MAL-2026-5162'])
-  assert.deepEqual(parsed[1], ['MAL-2026-5162'])
+  assert.deepEqual(parsed[0], [
+    { id: 'MAL-2026-5161', severity: 'MALWARE' },
+    { id: 'MAL-2026-5162', severity: 'HIGH' },
+  ])
+  assert.deepEqual(parsed[1], [{ id: 'MAL-2026-5162', severity: 'MALWARE' }])
   assert.equal(parsed[2], undefined)
   assert.equal(parsed[3], undefined)
 })
@@ -29,24 +32,42 @@ test('parseOsvBatch tolerates garbage payloads without throwing', () => {
   assert.deepEqual(parseOsvBatch({ results: [null, 'x', { vulns: [null, {}, { id: 3 }, { id: 'MAL-1' }] }] }), [
     undefined,
     undefined,
-    ['MAL-1'],
+    [{ id: 'MAL-1', severity: 'MALWARE' }],
   ])
 })
 
 test('foldFindings dedups across identities and skips failed slots', () => {
   const folded = foldFindings([
-    { extId: 'a.b', ids: ['CVE-1', 'CVE-2'] },
-    { extId: 'a.b', ids: undefined }, // one identity failed: the other still reports
-    { extId: 'a.b', ids: ['CVE-2', 'CVE-3'] }, // CVE-2 found by both: appears once
-    { extId: 'c.d', ids: [] },
+    {
+      extId: 'a.b',
+      findings: [
+        { id: 'CVE-1', severity: undefined },
+        { id: 'CVE-2', severity: 'HIGH' },
+      ],
+    },
+    { extId: 'a.b', findings: undefined }, // one identity failed: the other still reports
+    {
+      extId: 'a.b',
+      findings: [
+        { id: 'CVE-2', severity: 'HIGH' },
+        { id: 'CVE-3', severity: undefined },
+      ],
+    },
+    { extId: 'c.d', findings: [] },
   ])
-  assert.deepEqual(folded.get('a.b'), ['CVE-1', 'CVE-2', 'CVE-3'])
+  assert.deepEqual(folded.get('a.b'), [
+    { id: 'CVE-1', severity: undefined },
+    { id: 'CVE-2', severity: 'HIGH' },
+    { id: 'CVE-3', severity: undefined },
+  ])
   assert.equal(folded.has('c.d'), false)
   assert.equal(folded.size, 1)
 })
 
 test('foldFindings keeps a single identity and handles empty input', () => {
-  assert.deepEqual(foldFindings([{ extId: 'a.b', ids: ['MAL-1'] }]).get('a.b'), ['MAL-1'])
+  assert.deepEqual(foldFindings([{ extId: 'a.b', findings: [{ id: 'MAL-1', severity: undefined }] }]).get('a.b'), [
+    { id: 'MAL-1', severity: undefined },
+  ])
   assert.deepEqual(foldFindings([]), new Map())
 })
 
@@ -92,7 +113,10 @@ test('fetchOsvActive reports repo-only CVEs the package slot misses', async () =
       'test-agent',
       new Map([[ext, ['31bc248f1cde8dada598b3cb345e68528c5446c9']]]),
     )
-    assert.deepEqual(found.get(ext), ['CVE-2026-11422', 'CVE-2022-45025'])
+    assert.deepEqual(found.get(ext), [
+      { id: 'CVE-2026-11422', severity: undefined },
+      { id: 'CVE-2022-45025', severity: undefined },
+    ])
   } finally {
     restore()
   }
@@ -116,7 +140,7 @@ test('fetchOsvReport folds identities and counts past findings', async () => {
       new Map([[ext, ['f'.repeat(40), installedSha]]]),
       new Map([[ext, ['e'.repeat(40)]]]),
     )
-    assert.deepEqual(report.active.get(ext), ['CVE-2026-9999'])
+    assert.deepEqual(report.active.get(ext), [{ id: 'CVE-2026-9999', severity: undefined }])
     assert.equal(report.pastCount.get(ext), 2) // CVE-2022-45026 + CVE-2026-11422
   } finally {
     restore()

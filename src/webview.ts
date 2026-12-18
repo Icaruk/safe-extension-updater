@@ -1,6 +1,7 @@
 import * as vscode from 'vscode'
 import { isRecord } from './core/narrow.js'
 import { isRecentRelease, relativeAge } from './core/release.js'
+import type { OsvFinding } from './gallery/osv.js'
 import type { RepoStatus } from './gallery/repo.js'
 import type { PendingUpdate } from './gallery/types.js'
 import type { RemovedRow } from './security.js'
@@ -37,12 +38,16 @@ interface WebUpdate {
   readonly updated: boolean
   /** install in flight right now */
   readonly updating: boolean
-  readonly malicious?: readonly string[]
+  readonly malicious?: readonly OsvFinding[]
   readonly pastVulnsLabel?: string
-  /** OSV ids affecting the installed version; the update fixes them */
-  readonly installedVulns?: readonly string[]
+  /** OSV findings affecting the installed version; the update fixes them */
+  readonly installedVulns?: readonly OsvFinding[]
   /** OSV findings in bundled npm dependencies */
-  readonly depVulns?: readonly { readonly name: string; readonly version: string; readonly ids: readonly string[] }[]
+  readonly depVulns?: readonly {
+    readonly name: string
+    readonly version: string
+    readonly ids: readonly OsvFinding[]
+  }[]
   /** source-repository notice: yellow warning when the repo cannot be audited,
    * gray info line when it is simply outside GitHub */
   readonly repoNotice?: { readonly text: string; readonly muted: boolean }

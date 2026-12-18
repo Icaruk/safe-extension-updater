@@ -22,7 +22,6 @@ body { padding: 8px 12px; font-family: var(--vscode-font-family); font-size: var
 .age.recent { color: var(--vscode-errorForeground); font-weight: 600; }
 .line2 { color: var(--vscode-descriptionForeground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .findings { color: var(--vscode-errorForeground); font-weight: 600; margin-top: 3px; }
-.findings a { color: inherit; }
 .past-vulns { color: var(--vscode-editorWarning-foreground); font-size: 0.9em; margin-top: 8px; }
 .repo-warning { color: var(--vscode-editorWarning-foreground); font-size: 0.9em; margin-top: 3px; }
 .repo-notice { color: var(--vscode-descriptionForeground); font-size: 0.9em; margin-top: 3px; }
@@ -30,12 +29,20 @@ body { padding: 8px 12px; font-family: var(--vscode-font-family); font-size: var
 .removed.separated { padding-top: 10px; padding-bottom: 12px; margin-bottom: 14px; }
 .removed-reason { white-space: normal; }
 .installed-vulns { color: var(--vscode-editorWarning-foreground); font-weight: 600; margin-top: 3px; }
-.installed-vulns a { color: inherit; }
 .dep-vulns { color: var(--vscode-errorForeground); font-weight: 600; margin-top: 3px; }
-.dep-vulns a { color: inherit; }
 .dep-vulns-item { font-weight: 400; margin-top: 2px; }
-.osv-ids { font-weight: 400; margin-top: 2px; }
-.dep-vulns-item a { color: inherit; }
+.dep-vulns-item .osv-id { margin-left: 10px; }
+.osv-id { font-weight: 400; margin-top: 2px; }
+.osv-id a { color: var(--vscode-descriptionForeground); }
+.sev { margin-left: 6px; font-size: 0.85em; letter-spacing: 0.02em; }
+/* Severity colors pinned to hex: the charts-* theme tokens may be undefined
+ * or remapped, which would silently inherit the container color. */
+.sev.critical { color: #f14c4c; }
+.sev.malware { color: #f14c4c; }
+.sev.high { color: #f18630; }
+.sev.moderate { color: #cca700; }
+.sev.low { color: #3794ff; }
+
 #actions-group { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 0; border-top: 1px solid var(--vscode-panel-border); }
 #pending-title { text-align: center; padding: 10px 0; color: var(--vscode-descriptionForeground); }
 #list { border-top: 1px solid var(--vscode-panel-border); }

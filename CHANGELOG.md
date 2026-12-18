@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-18
+
+### Improved
+
+- Security advisories are now listed one per line, each with its own severity badge: "CRITICAL", "HIGH", "MODERATE" or "LOW", always in the same color regardless of your color theme.
+- Advisories for malicious packages now show a red "MALWARE" badge.
+- Advisory links are now shown in a neutral gray so the severity colors stand out.
+- The security report now shows each advisory's severity next to its link.
+
 ## [1.6.1] - 2026-12-03
 
 ### Fixed

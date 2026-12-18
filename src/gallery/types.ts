@@ -3,6 +3,8 @@
  * All gallery payloads are narrowed into these types before use.
  */
 
+import type { OsvFinding } from './osv.js'
+
 export interface GalleryVersion {
   readonly version: string
   /** ISO-8601 publication date */
@@ -29,15 +31,19 @@ export interface PendingUpdate {
   /** ISO-8601 publication date of the available version */
   readonly releasedAt: string
   readonly iconUrl?: string
-  /** ALL active OSV ids affecting the available version (CVEs and MAL-* alike);
+  /** ALL active OSV findings affecting the available version (CVEs and MAL-* alike);
    * any finding blocks one-click install and offers the security report */
-  readonly malicious?: readonly string[]
+  readonly malicious?: readonly OsvFinding[]
   /** OSV entries filed for this extension that do not affect the available version */
   readonly pastVulns?: number
-  /** OSV ids affecting the INSTALLED version: the update fixes these, install it now */
-  readonly installedVulns?: readonly string[]
+  /** OSV findings affecting the INSTALLED version: the update fixes these, install it now */
+  readonly installedVulns?: readonly OsvFinding[]
   /** OSV findings in the bundled npm dependencies of the installed extension */
-  readonly depVulns?: readonly { readonly name: string; readonly version: string; readonly ids: readonly string[] }[]
+  readonly depVulns?: readonly {
+    readonly name: string
+    readonly version: string
+    readonly ids: readonly OsvFinding[]
+  }[]
 }
 
 export interface ExtensionGalleryClient {

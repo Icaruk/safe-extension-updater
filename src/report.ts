@@ -3,12 +3,18 @@
  * plain Markdown opened as an untitled VS Code tab. Pure and synchronous so
  * it can be tested without the vscode module.
  */
+import type { OsvFinding } from './gallery/osv.js'
 import type { PendingUpdate } from './gallery/types.js'
 import { strings } from './strings.js'
 
-/** ids formatted as Markdown links to their OSV entries, comma-separated. */
-function osvLinks(ids: readonly string[]): string {
-  return ids.map((id) => `[${id}](https://osv.dev/vulnerability/${id})`).join(', ')
+/** findings as Markdown links to their OSV entries, severity appended, comma-separated. */
+function osvLinks(findings: readonly OsvFinding[]): string {
+  return findings
+    .map((finding) => {
+      const link = `[${finding.id}](https://osv.dev/vulnerability/${finding.id})`
+      return finding.severity ? `${link} (${finding.severity})` : link
+    })
+    .join(', ')
 }
 
 /**
@@ -36,9 +42,11 @@ export function buildReport(update: PendingUpdate, generatedAt: Date): string {
     parts.push(strings.reportNoFindings)
   }
 
-  const fixed = installed.filter((id) => !candidate.includes(id))
-  const still = installed.filter((id) => candidate.includes(id))
-  const fresh = candidate.filter((id) => !installed.includes(id))
+  const candidateIds = new Set(candidate.map((finding) => finding.id))
+  const installedIds = new Set(installed.map((finding) => finding.id))
+  const fixed = installed.filter((finding) => !candidateIds.has(finding.id))
+  const still = installed.filter((finding) => candidateIds.has(finding.id))
+  const fresh = candidate.filter((finding) => !installedIds.has(finding.id))
   if (installed.length > 0) {
     parts.push('', strings.reportAnalysis)
     if (fixed.length > 0) parts.push(strings.reportFixed(osvLinks(fixed)))
